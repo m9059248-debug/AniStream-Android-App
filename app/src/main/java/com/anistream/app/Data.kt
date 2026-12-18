@@ -50,6 +50,7 @@ data class Anime(
 
 data class Episode(
     val id: String,
+    val animeName: String,
     val number: Int,
     val title: String
 )
@@ -176,7 +177,7 @@ object Api {
     // GET EPISODES
     // ==============================
 
-    suspend fun episodes(animeId: String): List<Episode> =
+    suspend fun episodes(animeId: String, animeTitle: String): List<Episode> =
         withContext(Dispatchers.IO) {
 
             val arr = get(
@@ -189,37 +190,36 @@ object Api {
                 val obj = arr.getJSONObject(index)
 
                 Episode(
-                    id = obj.str("episode_id"),
-                    number = obj.optInt(
-                        "episode_number",
-                        index + 1
-                    ),
-                    title = obj.str("title")
+                    id = obj.str("episode_id").ifBlank { obj.str("id") },
+                    animeName = obj.str("anime_title").ifBlank { animeTitle },
+                    number = obj.optInt("episode_number", index + 1),
+                    title = obj.str("episode_title").ifBlank {
+                        obj.str("title").ifBlank { "Episode ${index + 1}" }
+                    }
                 )
             }
         }
 
     // ==============================
-    // GET VIDEO SERVERS
+    // GET EPISODE LINKS
+    // public.episode_links columns:
+    // anime_name, episode_number, quality, stream_url, download_url
     // ==============================
 
-    suspend fun servers(episodeId: String): List<Server> =
+    suspend fun servers(animeName: String, episodeNumber: Int): List<Server> =
         withContext(Dispatchers.IO) {
-
             val arr = get(
-                "video_servers?episode_id=eq.${enc(episodeId)}&select=*"
+                "episode_links?anime_name=eq.${enc(animeName)}" +
+                "&episode_number=eq.$episodeNumber&select=*"
             )
-
             (0 until arr.length()).map { index ->
-
                 val obj = arr.getJSONObject(index)
-
                 Server(
-                    url = obj.str("video_url"),
+                    url = obj.str("stream_url").ifBlank { obj.str("video_url") },
                     download = obj.str("download_url"),
-                    quality = obj.str("quality"),
-                    language = obj.str("language")
+                    quality = obj.str("quality").ifBlank { "Default" },
+                    language = obj.str("language").ifBlank { "Hindi" }
                 )
-            }
+            }.filter { it.url.isNotBlank() }
         }
 }
