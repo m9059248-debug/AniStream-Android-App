@@ -774,11 +774,11 @@ private fun VideoPlayer(url: String, altMode: Boolean = false, retryKey: Int = 0
                         }
                         webChromeClient = object : android.webkit.WebChromeClient() {
                             private var customView: android.view.View? = null
-                            private var customCallback: WebChromeClient.CustomViewCallback? = null
+                            private var customCallback: android.webkit.WebChromeClient.CustomViewCallback? = null
                             private var previousOrientation: Int? = null
                             private var previousUiFlags: Int? = null
 
-                            override fun onShowCustomView(view: android.view.View, callback: WebChromeClient.CustomViewCallback) {
+                            override fun onShowCustomView(view: android.view.View, callback: android.webkit.WebChromeClient.CustomViewCallback) {
                                 val host = activity ?: return
                                 val decor = host.window.decorView as? android.widget.FrameLayout ?: return
                                 if (customView != null) {
@@ -817,7 +817,7 @@ private fun VideoPlayer(url: String, altMode: Boolean = false, retryKey: Int = 0
                         }
 
                         val safeUrl = embedUrl.replace("&", "&amp;").replace("\"", "&quot;")
-                        val playerTemplate = assets.open("abyss_player.html")
+                        val playerTemplate = ctx.assets.open("abyss_player.html")
                             .bufferedReader().use { it.readText() }
                         val html = playerTemplate.replace("{{ABYSS_EMBED_URL}}", safeUrl)
 
