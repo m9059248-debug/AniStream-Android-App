@@ -427,7 +427,7 @@ private fun AnimeDetailsScreen(anime: Anime, onBack: () -> Unit, playEpisode: (E
 
     LaunchedEffect(anime.id) {
         try {
-            episodes = Api.episodes(anime.id)
+            episodes = Api.episodes(anime.id, anime.title)
         } catch (e: Exception) {
             error = e.message
         } finally {
@@ -520,10 +520,19 @@ private fun VideoPlayer(url: String) {
     val modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)
 
     key(url) {
-        if (url.contains(".m3u8", true) || url.contains(".mp4", true)) {
+        val iframeUrl = remember(url) {
+            val srcMatch = Regex("""src\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+                .find(url)
+            srcMatch?.groupValues?.get(1) ?: url.trim()
+        }
+        val isWebVideo = iframeUrl.contains("abyssplayer.com", true) ||
+            url.trimStart().startsWith("<iframe", true) ||
+            (!iframeUrl.contains(".m3u8", true) && !iframeUrl.contains(".mp4", true))
+
+        if (!isWebVideo) {
             val player = remember { ExoPlayer.Builder(context).build() }
-            LaunchedEffect(url) {
-                player.setMediaItem(MediaItem.fromUri(url))
+            LaunchedEffect(iframeUrl) {
+                player.setMediaItem(MediaItem.fromUri(iframeUrl))
                 player.prepare()
                 player.playWhenReady = true
             }
@@ -541,8 +550,23 @@ private fun VideoPlayer(url: String) {
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
                         settings.mediaPlaybackRequiresUserGesture = false
+                        settings.loadsImagesAutomatically = true
+                        settings.allowContentAccess = true
+                        settings.javaScriptCanOpenWindowsAutomatically = true
                         webViewClient = WebViewClient()
-                        loadUrl(url)
+                        webChromeClient = android.webkit.WebChromeClient()
+                        val safeUrl = iframeUrl.replace("&", "&amp;").replace("\"", "&quot;")
+                        val html = """
+                            <!doctype html><html><head>
+                            <meta name="viewport" content="width=device-width, initial-scale=1.0">
+                            <style>html,body{margin:0;padding:0;width:100%;height:100%;background:#000;overflow:hidden}
+                            iframe{width:100%;height:100%;border:0}</style>
+                            </head><body>
+                            <iframe src="$safeUrl" allow="autoplay; fullscreen; picture-in-picture; encrypted-media"
+                            allowfullscreen scrolling="no"></iframe>
+                            </body></html>
+                        """.trimIndent()
+                        loadDataWithBaseURL("https://player.abyssplayer.com/", html, "text/html", "UTF-8", null)
                     }
                 },
                 modifier = modifier
@@ -559,7 +583,7 @@ private fun WatchScreen(episode: Episode, onBack: () -> Unit) {
 
     LaunchedEffect(episode.id) {
         try {
-            servers = Api.servers(episode.id)
+            servers = Api.servers(episode.animeName, episode.number)
             state = "ok"
         } catch (e: Exception) {
             state = e.message ?: "error"
