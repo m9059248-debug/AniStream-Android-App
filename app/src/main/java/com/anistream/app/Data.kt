@@ -18,12 +18,7 @@ object Config {
     const val COL_POSTER = "poster_url"
 }
 
-    // anime table ke column ke naam (agar alag hain to yahan badlo)
-    const val COL_ID = "id"
-    const val COL_TITLE = "title"
-    const val COL_POSTER = "poster_url"
-}
-
+    
 data class Anime(
     val id: String, val title: String, val poster: String, val banner: String,
     val description: String, val genre: String, val language: String,
