@@ -1,9 +1,21 @@
-<style>*{margin:0;padding:0;}</style>
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="referrer" content="strict-origin-when-cross-origin">
 <style>
-html,body{margin:0;padding:0;width:100%;height:100%;background:#000;overflow:hidden}
-iframe{display:block;width:100%;height:100%;border:0;background:#000}
+html, body { margin:0; padding:0; width:100%; height:100%; background:#000; overflow:hidden; }
+#player { display:block; width:100%; height:100%; border:0; background:#000; }
 </style>
-<iframe width="640" height="360" src="{{ABYSS_EMBED_URL}}" frameborder="0" scrolling="0"
-allow="autoplay; fullscreen; picture-in-picture; encrypted-media"
-allowfullscreen webkitallowfullscreen mozallowfullscreen></iframe>
+</head>
+<body>
+<iframe id="player"
+  src="{{ABYSS_EMBED_URL}}"
+  title="AniStream video player"
+  allow="autoplay; fullscreen; picture-in-picture; encrypted-media"
+  allowfullscreen webkitallowfullscreen mozallowfullscreen
+  referrerpolicy="strict-origin-when-cross-origin"
+  scrolling="no"></iframe>
+</body>
+</html>
