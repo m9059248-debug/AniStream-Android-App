@@ -3,6 +3,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <application
         android:label="AniStream"
+        android:icon="@drawable/anistream_logo"
+        android:roundIcon="@drawable/anistream_logo"
         android:usesCleartextTraffic="true"
         android:theme="@style/AppTheme">
         <activity
