@@ -104,7 +104,8 @@ private fun AniStreamApp() {
                     playEpisode = { screen = AppScreen.Player(current.anime, it) }
                 )
                 is AppScreen.Player -> WatchScreen(
-                    episode = current.episode,
+                    anime = current.anime,
+                    startEpisode = current.episode,
                     onBack = { screen = AppScreen.Details(current.anime) }
                 )
             }
@@ -549,18 +550,18 @@ private fun QualityChip(label: String, selected: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun VideoPlayer(url: String) {
+private fun VideoPlayer(url: String, altMode: Boolean = false) {
     val context = LocalContext.current
     val modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)
 
-    key(url) {
+    key(url, altMode) {
         val iframeUrl = remember(url) {
             val srcMatch = Regex("""src\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
                 .find(url)
             srcMatch?.groupValues?.get(1) ?: url.trim()
         }
         var exoFailed by remember { mutableStateOf(false) }
-        val isWebVideo = exoFailed || iframeUrl.contains("abyssplayer.com", true) ||
+        val isWebVideo = exoFailed || altMode || iframeUrl.contains("abyssplayer.com", true) ||
             url.trimStart().startsWith("<iframe", true) ||
             (!iframeUrl.contains(".m3u8", true) && !iframeUrl.contains(".mp4", true))
 
@@ -594,6 +595,7 @@ private fun VideoPlayer(url: String) {
                         settings.domStorageEnabled = true
                         settings.mediaPlaybackRequiresUserGesture = false
                         settings.loadsImagesAutomatically = true
+                        settings.userAgentString = "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
                         settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
                         settings.allowContentAccess = true
                         settings.javaScriptCanOpenWindowsAutomatically = true
@@ -610,7 +612,11 @@ private fun VideoPlayer(url: String) {
                             allowfullscreen scrolling="no"></iframe>
                             </body></html>
                         """.trimIndent()
-                        loadDataWithBaseURL("https://anistreamhindi.in/", html, "text/html", "UTF-8", null)
+                        if (altMode) {
+                            loadUrl(iframeUrl, mapOf("Referer" to "https://anistreamhindi.in/"))
+                        } else {
+                            loadDataWithBaseURL("https://anistreamhindi.in/", html, "text/html", "UTF-8", null)
+                        }
                     }
                 },
                 modifier = modifier
@@ -619,16 +625,97 @@ private fun VideoPlayer(url: String) {
     }
 }
 
+private fun enqueueDownload(
+    context: android.content.Context,
+    url: String,
+    userAgent: String? = null,
+    contentDisposition: String? = null,
+    mimeType: String? = null
+) {
+    try {
+        val fileName = android.webkit.URLUtil.guessFileName(url, contentDisposition, mimeType)
+        val request = android.app.DownloadManager.Request(Uri.parse(url))
+            .setTitle(fileName)
+            .setNotificationVisibility(
+                android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED
+            )
+            .setDestinationInExternalPublicDir(
+                android.os.Environment.DIRECTORY_DOWNLOADS,
+                "AniStream/$fileName"
+            )
+        if (!userAgent.isNullOrBlank()) request.addRequestHeader("User-Agent", userAgent)
+        request.addRequestHeader("Referer", "https://anistreamhindi.in/")
+        val dm = context.getSystemService(android.content.Context.DOWNLOAD_SERVICE)
+            as android.app.DownloadManager
+        dm.enqueue(request)
+        android.widget.Toast.makeText(
+            context, "Download shuru ho gaya (notification dekho)", android.widget.Toast.LENGTH_LONG
+        ).show()
+    } catch (e: Exception) {
+        android.widget.Toast.makeText(
+            context, "Download nahi hua: ${e.message}", android.widget.Toast.LENGTH_LONG
+        ).show()
+    }
+}
+
 @Composable
-private fun WatchScreen(episode: Episode, onBack: () -> Unit) {
+private fun DownloadDialog(url: String, onClose: () -> Unit) {
     val context = LocalContext.current
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onClose,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Column(Modifier.fillMaxSize().background(BG)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onClose) {
+                    Icon(Icons.Default.Close, "Close", tint = Color.White)
+                }
+                Text("Download", color = Color.White, fontWeight = FontWeight.Bold)
+            }
+            AndroidView(
+                factory = { ctx ->
+                    WebView(ctx).apply {
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        webViewClient = WebViewClient()
+                        setDownloadListener { dlUrl, userAgent, contentDisposition, mimeType, _ ->
+                            enqueueDownload(context, dlUrl, userAgent, contentDisposition, mimeType)
+                            onClose()
+                        }
+                        loadUrl(url)
+                    }
+                },
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+    }
+}
+
+@Composable
+private fun WatchScreen(anime: Anime, startEpisode: Episode, onBack: () -> Unit) {
+    val context = LocalContext.current
+    var episode by remember { mutableStateOf(startEpisode) }
+    var allEpisodes by remember { mutableStateOf<List<Episode>>(emptyList()) }
     var servers by remember { mutableStateOf<List<Server>>(emptyList()) }
     var state by remember { mutableStateOf("loading") }
+    var altPlayer by remember { mutableStateOf(false) }
+    var downloadPage by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(episode.id) {
+    LaunchedEffect(anime.id) {
+        try {
+            allEpisodes = Api.episodes(anime.id, anime.title)
+        } catch (_: Exception) {
+        }
+    }
+
+    LaunchedEffect(episode.number, episode.id) {
+        state = "loading"
+        servers = emptyList()
         try {
             servers = Api.servers(episode.id, episode.animeName, episode.number)
-            state = "ok"
+            state = if (servers.isEmpty()) {
+                "Is episode ka video link database me nahi mila"
+            } else "ok"
         } catch (e: Exception) {
             state = e.message ?: "error"
         }
@@ -652,7 +739,7 @@ private fun WatchScreen(episode: Episode, onBack: () -> Unit) {
         }
 
         if (current != null && current.url.isNotBlank()) {
-            VideoPlayer(current.url)
+            VideoPlayer(current.url, altPlayer)
         } else {
             Box(
                 Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black),
@@ -669,9 +756,23 @@ private fun WatchScreen(episode: Episode, onBack: () -> Unit) {
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Text(episode.title.ifBlank { "Episode ${episode.number}" }, color = Color.White,
-                fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
-            Text("Episode ${episode.number}", color = GREY, fontSize = 13.sp)
+            Text(anime.title, color = GREY, fontSize = 13.sp)
+            Text(
+                "Episode ${episode.number}",
+                color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold
+            )
+            if (episode.title.isNotBlank() && !episode.title.equals("Episode ${episode.number}", true)) {
+                Text(episode.title, color = GREY, fontSize = 14.sp)
+            }
+
+            if (allEpisodes.isNotEmpty()) {
+                Text("Episodes", color = GREY, fontSize = 12.sp)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(allEpisodes) { ep ->
+                        QualityChip("Ep ${ep.number}", ep.number == episode.number) { episode = ep }
+                    }
+                }
+            }
 
             if (languages.isNotEmpty()) {
                 Text("Language", color = GREY, fontSize = 12.sp)
@@ -691,13 +792,23 @@ private fun WatchScreen(episode: Episode, onBack: () -> Unit) {
                 }
             }
 
+            if (current != null) {
+                Text("Video na chale to player badlo", color = GREY, fontSize = 12.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    QualityChip("Player 1", !altPlayer) { altPlayer = false }
+                    QualityChip("Player 2", altPlayer) { altPlayer = true }
+                }
+            }
+
             val downloadUrl = current?.download ?: ""
             if (downloadUrl.isNotBlank()) {
                 Button(
                     onClick = {
-                        try {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(downloadUrl)))
-                        } catch (_: Exception) {}
+                        val clean = downloadUrl.substringBefore('?').lowercase()
+                        val isFile = listOf(".mp4", ".mkv", ".webm", ".avi", ".zip")
+                            .any { clean.endsWith(it) }
+                        if (isFile) enqueueDownload(context, downloadUrl)
+                        else downloadPage = downloadUrl
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = CARD),
                     modifier = Modifier.fillMaxWidth().height(44.dp)
@@ -707,6 +818,14 @@ private fun WatchScreen(episode: Episode, onBack: () -> Unit) {
                     Text("Download Episode")
                 }
             }
+
+            if (current != null) {
+                Text("Video link: ${current.url}", color = Color(0xFF666666), fontSize = 10.sp)
+            }
         }
+    }
+
+    downloadPage?.let { page ->
+        DownloadDialog(page) { downloadPage = null }
     }
 }
