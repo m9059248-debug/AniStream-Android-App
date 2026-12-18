@@ -611,7 +611,7 @@ private fun WatchScreen(episode: Episode, onBack: () -> Unit) {
                     languages.forEach { item ->
                         QualityChip(item, item == language) { language = item }
                     }
-                })
+                }
             }
 
             if (matchingServers.isNotEmpty()) {
