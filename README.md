@@ -31,3 +31,20 @@ The `anime_name` value in `episode_links` must exactly match the anime title use
 
 ## Supabase configuration
 Check `Data.kt` and confirm `SUPABASE_URL` and the publishable/anon key belong to the website project. Never put a service-role key in the Android app.
+
+
+## Player integration notes
+- The watch screen accepts either a direct media URL or an iframe embed snippet in `stream_url` / `video_url`.
+- For Abyss, save each episode's own embed URL, for example `https://player.abyssplayer.com/vlf9D04B3`, in that episode's stream link row.
+- The app extracts the iframe `src` when a full `<iframe ...>` snippet is stored, then renders it in a WebView with JavaScript, DOM storage, third-party cookies and fullscreen support enabled.
+- The `player.html` script file supplied separately is a loader script only; the actual per-video Abyss iframe URL is still required.
+- The app cannot make one fixed embed ID play every episode. Each episode must have its own correct URL in Supabase.
+
+
+## UI/player update in this revision
+- Darker cinematic palette, rounded poster artwork, labeled five-item bottom navigation.
+- Dedicated Movie spotlight/catalog view and title/genre/language search filters.
+- Downloads tab opens Android's system downloads screen instead of showing an inert placeholder.
+- Added `app/src/main/assets/abyss_player.html`, based on the supplied responsive Abyss iframe embed markup. The selected episode URL is injected at runtime.
+- WebView fullscreen callback switches to landscape immersive mode and restores the previous orientation/UI flags when fullscreen exits.
+- WebView is released when the player destination is disposed; Retry Player rebuilds the selected player's view.
