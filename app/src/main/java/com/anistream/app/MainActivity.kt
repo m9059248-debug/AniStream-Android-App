@@ -9,6 +9,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.lazy.grid.*
@@ -159,23 +160,7 @@ private fun MainTabs(
     Scaffold(
         containerColor = BG,
         bottomBar = {
-            NavigationBar(containerColor = BG, tonalElevation = 0.dp) {
-                tabs.forEachIndexed { index, item ->
-                    NavigationBarItem(
-                        selected = tab == index,
-                        onClick = { onTab(index) },
-                        icon = { Icon(item.second, item.first) },
-                        label = { Text(item.first, fontSize = 11.sp) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = Color.White,
-                            selectedTextColor = Color.White,
-                            unselectedIconColor = GREY,
-                            unselectedTextColor = GREY,
-                            indicatorColor = CARD
-                        )
-                    )
-                }
-            }
+            FloatingNavBar(tabs = tabs, selected = tab, onTab = onTab)
         }
     ) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {
@@ -189,6 +174,55 @@ private fun MainTabs(
                 2 -> SearchScreen(animeList, openAnime)
                 3 -> CenterMessage("Downloads yahan dikhenge")
                 else -> ProfileScreen()
+            }
+        }
+    }
+}
+
+@Composable
+private fun FloatingNavBar(
+    tabs: List<Pair<String, ImageVector>>,
+    selected: Int,
+    onTab: (Int) -> Unit
+) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .background(BG)
+            .navigationBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(64.dp)
+                .clip(RoundedCornerShape(50))
+                .background(Color(0xFF1C1E21))
+                .padding(horizontal = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            tabs.forEachIndexed { index, item ->
+                val isSelected = selected == index
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(if (isSelected) Color(0xFF2C2F33) else Color.Transparent)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { onTab(index) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        item.second,
+                        contentDescription = item.first,
+                        tint = if (isSelected) Color.White else Color(0xFFE0E0E0),
+                        modifier = Modifier.size(if (isSelected) 28.dp else 26.dp)
+                    )
+                }
             }
         }
     }
