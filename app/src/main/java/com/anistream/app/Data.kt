@@ -15,8 +15,7 @@ import java.io.IOException
 // ==============================
 
 object Config {
-    const val SUPABASE_URL =
-        "https://cyftkgouolxcverswvpv.supabase.co"
+    const val SUPABASE_URL = "https://gmacsiymybvfcxydvkla.supabase.co"
 
     const val SUPABASE_KEY =
         "sb_publishable_Li6BRvLN87cvF8zghHQCxw_STmBDeGF"
