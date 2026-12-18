@@ -821,11 +821,15 @@ private fun VideoPlayer(url: String, altMode: Boolean = false, retryKey: Int = 0
                             .bufferedReader().use { it.readText() }
                         val html = playerTemplate.replace("{{ABYSS_EMBED_URL}}", safeUrl)
 
-                        if (altMode) {
-                            loadUrl(embedUrl, mapOf("Referer" to "https://anistreamhindi.in/"))
-                        } else {
-                            loadDataWithBaseURL("https://player.abyssplayer.com/", html, "text/html", "UTF-8", null)
-                        }
+                        // Always load the provider URL as an iframe. Opening it as a top-level
+                        // page can show the Abyss marketing/login page instead of the video player.
+                        loadDataWithBaseURL(
+                            "https://player.abyssplayer.com/",
+                            html,
+                            "text/html",
+                            "UTF-8",
+                            null
+                        )
                     }
                 },
                 update = { webView ->
@@ -1013,11 +1017,8 @@ private fun WatchScreen(anime: Anime, startEpisode: Episode, onBack: () -> Unit)
             }
 
             if (current != null) {
-                Text("Video na chale to player badlo", color = GREY, fontSize = 12.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    QualityChip("Player 1", !altPlayer) { altPlayer = false }
-                    QualityChip("Player 2", altPlayer) { altPlayer = true }
-                }
+                Text("Player", color = GREY, fontSize = 12.sp)
+                QualityChip("Abyss Player", true) { playerRetry++ }
             }
 
             if (current != null) {
