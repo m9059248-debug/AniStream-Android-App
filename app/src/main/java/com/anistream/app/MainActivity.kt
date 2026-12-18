@@ -1,4 +1,3 @@
-
 package com.anistream.app
 
 import android.content.Intent
@@ -35,92 +34,119 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 
-val BG = Color(0xFF050505)
-val RED = Color(0xFFE50914)
-val CARD = Color(0xFF181818)
-val GREY = Color(0xFFB3B3B3)
+private val BG = Color(0xFF050505)
+private val RED = Color(0xFFE50914)
+private val CARD = Color(0xFF181818)
+private val GREY = Color(0xFFB3B3B3)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { App() }
+        setContent { AniStreamApp() }
     }
 }
 
-sealed class Screen {
-    object Main : Screen()
-    data class Detail(val a: Anime) : Screen()
-    data class Watch(val a: Anime, val e: Episode) : Screen()
+private sealed class AppScreen {
+    object Main : AppScreen()
+    data class Details(val anime: Anime) : AppScreen()
+    data class Player(val anime: Anime, val episode: Episode) : AppScreen()
 }
 
 @Composable
-fun App() {
-    var screen by remember { mutableStateOf<Screen>(Screen.Main) }
-    var tab by remember { mutableStateOf(0) }
-    var list by remember { mutableStateOf<List<Anime>>(emptyList()) }
-    var error by remember { mutableStateOf<String?>(null) }
+private fun AniStreamApp() {
+    var screen by remember { mutableStateOf<AppScreen>(AppScreen.Main) }
+    var tab by remember { mutableIntStateOf(0) }
+    var animeList by remember { mutableStateOf<List<Anime>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
         try {
-            list = Api.anime()
+            animeList = Api.anime()
+            error = null
         } catch (e: Exception) {
-            error = e.message ?: "Error"
+            error = e.message ?: "Unknown error"
+        } finally {
+            loading = false
         }
-        loading = false
     }
 
     MaterialTheme(
-        colorScheme = darkColorScheme(
-            primary = RED,
-            background = BG,
-            surface = BG
-        )
+        colorScheme = darkColorScheme(primary = RED, background = BG, surface = BG)
     ) {
         Surface(Modifier.fillMaxSize(), color = BG) {
-            BackHandler(screen != Screen.Main) {
-                val s = screen
-                screen = if (s is Screen.Watch) {
-                    Screen.Detail(s.a)
-                } else {
-                    Screen.Main
+            BackHandler(screen != AppScreen.Main) {
+                screen = when (val current = screen) {
+                    is AppScreen.Player -> AppScreen.Details(current.anime)
+                    is AppScreen.Details -> AppScreen.Main
+                    AppScreen.Main -> AppScreen.Main
                 }
             }
 
-            when (val s = screen) {
-                is Screen.Detail ->
-                    DetailScreen(s.a, { screen = Screen.Main }) {
-                        e -> screen = Screen.Watch(s.a, e)
-                    }
-
-                is Screen.Watch ->
-                    WatchScreen(s.e) {
-                        screen = Screen.Detail(s.a)
-                    }
-
-                Screen.Main ->
-                    MainScreen(
-                        tab,
-                        { tab = it },
-                        list,
-                        loading,
-                        error
-                    ) {
-                        screen = Screen.Detail(it)
-                    }
+            when (val current = screen) {
+                AppScreen.Main -> MainTabs(
+                    tab = tab,
+                    onTab = { tab = it },
+                    animeList = animeList,
+                    loading = loading,
+                    error = error,
+                    onRetry = {
+                        loading = true
+                        error = null
+                        // Retry is launched by the retry composable below.
+                    },
+                    openAnime = { screen = AppScreen.Details(it) }
+                )
+                is AppScreen.Details -> AnimeDetailsScreen(
+                    anime = current.anime,
+                    onBack = { screen = AppScreen.Main },
+                    playEpisode = { screen = AppScreen.Player(current.anime, it) }
+                )
+                is AppScreen.Player -> WatchScreen(
+                    episode = current.episode,
+                    onBack = { screen = AppScreen.Details(current.anime) }
+                )
             }
         }
     }
 }
 
 @Composable
-fun MainScreen(
+private fun AniStreamLogo(size: Dp = 54.dp) {
+    Image(
+        painter = painterResource(id = R.drawable.anistream_logo),
+        contentDescription = "AniStream Hindi Logo",
+        modifier = Modifier.size(size),
+        contentScale = ContentScale.Fit
+    )
+}
+
+@Composable
+private fun BrandHeader() {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        AniStreamLogo(44.dp)
+        Spacer(Modifier.width(10.dp))
+        Text(
+            "AniStream Hindi",
+            color = Color.White,
+            fontSize = 21.sp,
+            fontWeight = FontWeight.ExtraBold
+        )
+    }
+}
+
+@Composable
+private fun MainTabs(
     tab: Int,
     onTab: (Int) -> Unit,
-    list: List<Anime>,
+    animeList: List<Anime>,
     loading: Boolean,
     error: String?,
-    open: (Anime) -> Unit
+    onRetry: () -> Unit,
+    openAnime: (Anime) -> Unit
 ) {
     val tabs = listOf<Pair<String, ImageVector>>(
         "Anime" to Icons.Default.PlayCircle,
@@ -133,16 +159,13 @@ fun MainScreen(
     Scaffold(
         containerColor = BG,
         bottomBar = {
-            NavigationBar(
-                containerColor = Color(0xFF050505),
-                tonalElevation = 0.dp
-            ) {
-                tabs.forEachIndexed { i, (name, icon) ->
+            NavigationBar(containerColor = BG, tonalElevation = 0.dp) {
+                tabs.forEachIndexed { index, item ->
                     NavigationBarItem(
-                        selected = tab == i,
-                        onClick = { onTab(i) },
-                        icon = { Icon(icon, name) },
-                        label = { Text(name, fontSize = 11.sp) },
+                        selected = tab == index,
+                        onClick = { onTab(index) },
+                        icon = { Icon(item.second, item.first) },
+                        label = { Text(item.first, fontSize = 11.sp) },
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = Color.White,
                             selectedTextColor = Color.White,
@@ -154,55 +177,88 @@ fun MainScreen(
                 }
             }
         }
-    ) { pad ->
-        Box(Modifier.padding(pad).fillMaxSize()) {
+    ) { padding ->
+        Box(Modifier.padding(padding).fillMaxSize()) {
             when (tab) {
-                0 -> HomeTab(list, loading, error, open)
-
-                1 -> GridTab(
-                    list.filter { it.genre.contains("movie", true) },
-                    open,
+                0 -> HomeScreen(animeList, loading, error, openAnime)
+                1 -> AnimeGrid(
+                    animeList.filter { it.genre.contains("movie", true) },
+                    openAnime,
                     "Abhi koi movie nahi hai"
                 )
-
-                2 -> SearchTab(list, open)
-
-                3 -> Box(
-                    Modifier.fillMaxSize(),
-                    Alignment.Center
-                ) {
-                    Text(
-                        "Downloads yahan dikhenge",
-                        color = GREY
-                    )
-                }
-
-                else -> ProfileTab()
+                2 -> SearchScreen(animeList, openAnime)
+                3 -> CenterMessage("Downloads yahan dikhenge")
+                else -> ProfileScreen()
             }
         }
     }
 }
 
 @Composable
-fun Poster(
-    a: Anime,
-    modifier: Modifier,
-    onClick: () -> Unit
+private fun HomeScreen(
+    list: List<Anime>,
+    loading: Boolean,
+    error: String?,
+    open: (Anime) -> Unit
 ) {
-    Column(modifier.clickable { onClick() }) {
-        AsyncImage(
-            model = a.poster,
-            contentDescription = a.title,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(0.68f)
-                .clip(RoundedCornerShape(4.dp))
-                .background(CARD)
-        )
+    // Logo is displayed on loading, error, and successful home states.
+    if (loading || error != null) {
+        Column(
+            Modifier.fillMaxSize().background(BG).padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            AniStreamLogo(100.dp)
+            Spacer(Modifier.height(16.dp))
+            Text(
+                "AniStream Hindi",
+                color = Color.White,
+                fontSize = 23.sp,
+                fontWeight = FontWeight.ExtraBold
+            )
+            Spacer(Modifier.height(18.dp))
+            if (loading) {
+                CircularProgressIndicator(color = RED)
+                Spacer(Modifier.height(12.dp))
+                Text("Anime load ho rahe hain...", color = GREY)
+            } else {
+                Text(
+                    "Data load nahi hua\n\n${error ?: "Unknown error"}",
+                    color = GREY,
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
+        return
+    }
 
+    LazyColumn(Modifier.fillMaxSize()) {
+        item { BrandHeader() }
+
+        list.firstOrNull()?.let { featured ->
+            item { HeroBanner(featured, open) }
+        }
+
+        item { Spacer(Modifier.height(16.dp)) }
+        item { PosterRow("New Releases", list.take(15), open) }
+        item { PosterRow("Ongoing", list.filter { it.status.equals("Ongoing", true) }, open) }
+        item { PosterRow("Completed", list.filter { it.status.equals("Completed", true) }, open) }
+        item { PosterRow("Upcoming", list.filter { it.status.equals("Upcoming", true) }, open) }
+    }
+}
+
+@Composable
+private fun Poster(anime: Anime, modifier: Modifier = Modifier, open: () -> Unit) {
+    Column(modifier.clickable { open() }) {
+        AsyncImage(
+            model = anime.poster,
+            contentDescription = anime.title,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxWidth().aspectRatio(0.68f)
+                .clip(RoundedCornerShape(5.dp)).background(CARD)
+        )
         Text(
-            a.title,
+            anime.title,
             color = Color.White,
             fontSize = 12.sp,
             maxLines = 2,
@@ -213,288 +269,94 @@ fun Poster(
 }
 
 @Composable
-fun PosterRow(
-    title: String,
-    items: List<Anime>,
-    open: (Anime) -> Unit
-) {
+private fun PosterRow(title: String, items: List<Anime>, open: (Anime) -> Unit) {
     if (items.isEmpty()) return
-
     Column {
         Text(
-            title,
-            color = Color.White,
-            fontSize = 17.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(
-                start = 16.dp,
-                bottom = 10.dp
-            )
+            title, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(start = 16.dp, bottom = 10.dp)
         )
-
         LazyRow(
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            items(items) { a ->
-                Poster(a, Modifier.width(122.dp)) {
-                    open(a)
-                }
-            }
+            items(items) { anime -> Poster(anime, Modifier.width(122.dp)) { open(anime) } }
         }
-
         Spacer(Modifier.height(20.dp))
     }
 }
 
 @Composable
-fun Hero(
-    a: Anime,
-    open: (Anime) -> Unit
-) {
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .height(420.dp)
-    ) {
+private fun HeroBanner(anime: Anime, open: (Anime) -> Unit) {
+    Box(Modifier.fillMaxWidth().height(390.dp)) {
         AsyncImage(
-            model = a.banner.ifBlank { a.poster },
-            contentDescription = null,
+            model = anime.banner.ifBlank { anime.poster },
+            contentDescription = anime.title,
             contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .fillMaxSize()
-                .background(CARD)
+            modifier = Modifier.fillMaxSize().background(CARD)
         )
-
         Box(
-            Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            Color.Transparent,
-                            Color(0xFF050505)
-                        )
-                    )
-                )
+            Modifier.fillMaxSize().background(
+                Brush.verticalGradient(listOf(Color.Transparent, BG))
+            )
         )
-
         Column(
-            Modifier
-                .align(Alignment.BottomCenter)
-                .padding(16.dp),
+            Modifier.align(Alignment.BottomCenter).padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
-                a.title,
-                color = Color.White,
-                fontSize = 28.sp,
-                fontWeight = FontWeight.ExtraBold,
-                textAlign = TextAlign.Center
+                anime.title, color = Color.White, fontSize = 27.sp,
+                fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center
             )
-
             Text(
-                a.genre,
-                color = Color(0xFFD4D4D8),
-                fontSize = 12.sp,
-                maxLines = 2,
+                anime.genre, color = GREY, fontSize = 12.sp,
                 modifier = Modifier.padding(vertical = 8.dp)
             )
-
             Button(
-                onClick = { open(a) },
+                onClick = { open(anime) },
+                colors = ButtonDefaults.buttonColors(containerColor = RED),
                 shape = RoundedCornerShape(6.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = RED,
-                    contentColor = Color.White
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(44.dp)
+                modifier = Modifier.fillMaxWidth().height(44.dp)
             ) {
                 Icon(Icons.Default.PlayArrow, null)
                 Spacer(Modifier.width(6.dp))
-                Text(
-                    "Play",
-                    fontWeight = FontWeight.Bold
-                )
+                Text("Play", fontWeight = FontWeight.Bold)
             }
         }
     }
 }
 
 @Composable
-fun HomeTab(
-    list: List<Anime>,
-    loading: Boolean,
-    error: String?,
-    open: (Anime) -> Unit
-) {
-    if (loading) {
-        Box(
-            Modifier.fillMaxSize(),
-            Alignment.Center
-        ) {
-            CircularProgressIndicator(color = RED)
-        }
-        return
-    }
-
-    if (error != null) {
-        Box(
-            Modifier.fillMaxSize(),
-            Alignment.Center
-        ) {
-            Text(
-                "Data load nahi hua. Supabase URL/Key check karo.\n\n$error",
-                color = GREY,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(24.dp)
-            )
-        }
-        return
-    }
-
-    LazyColumn(Modifier.fillMaxSize()) {
-
-        // AniStream Logo Header
-        item {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(
-                        horizontal = 16.dp,
-                        vertical = 12.dp
-                    ),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Image(
-                    painter = painterResource(
-                        id = R.drawable.anistream_logo
-                    ),
-                    contentDescription = "AniStream Hindi Logo",
-                    modifier = Modifier.size(42.dp),
-                    contentScale = ContentScale.Fit
-                )
-
-                Spacer(Modifier.width(10.dp))
-
-                Text(
-                    "AniStream Hindi",
-                    color = Color.White,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.ExtraBold
-                )
-            }
-        }
-
-        list.firstOrNull()?.let { h ->
-            item { Hero(h, open) }
-        }
-
-        item { Spacer(Modifier.height(16.dp)) }
-
-        item {
-            PosterRow(
-                "New Releases",
-                list.take(15),
-                open
-            )
-        }
-
-        item {
-            PosterRow(
-                "Ongoing",
-                list.filter {
-                    it.status.equals("Ongoing", true)
-                },
-                open
-            )
-        }
-
-        item {
-            PosterRow(
-                "Completed",
-                list.filter {
-                    it.status.equals("Completed", true)
-                },
-                open
-            )
-        }
-
-        item {
-            PosterRow(
-                "Upcoming",
-                list.filter {
-                    it.status.equals("Upcoming", true)
-                },
-                open
-            )
-        }
-    }
-}
-
-@Composable
-fun GridTab(
-    items: List<Anime>,
-    open: (Anime) -> Unit,
-    empty: String
-) {
+private fun AnimeGrid(items: List<Anime>, open: (Anime) -> Unit, emptyText: String) {
     if (items.isEmpty()) {
-        Box(
-            Modifier.fillMaxSize(),
-            Alignment.Center
-        ) {
-            Text(empty, color = GREY)
-        }
+        CenterMessage(emptyText)
         return
     }
-
     LazyVerticalGrid(
         columns = GridCells.Fixed(3),
         contentPadding = PaddingValues(16.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        items(items) { a ->
-            Poster(a, Modifier.fillMaxWidth()) {
-                open(a)
-            }
-        }
+        items(items) { anime -> Poster(anime, Modifier.fillMaxWidth()) { open(anime) } }
     }
 }
 
 @Composable
-fun SearchTab(
-    list: List<Anime>,
-    open: (Anime) -> Unit
-) {
-    var q by remember { mutableStateOf("") }
-
+private fun SearchScreen(list: List<Anime>, open: (Anime) -> Unit) {
+    var query by remember { mutableStateOf("") }
     Column(Modifier.fillMaxSize()) {
+        BrandHeader()
         OutlinedTextField(
-            value = q,
-            onValueChange = { q = it },
+            value = query,
+            onValueChange = { query = it },
             singleLine = true,
-            placeholder = {
-                Text("Anime search karo")
-            },
-            leadingIcon = {
-                Icon(Icons.Default.Search, null)
-            },
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp)
+            placeholder = { Text("Anime search karo") },
+            leadingIcon = { Icon(Icons.Default.Search, null) },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
         )
-
-        GridTab(
-            if (q.isBlank()) {
-                list
-            } else {
-                list.filter {
-                    it.title.contains(q, true)
-                }
-            },
+        AnimeGrid(
+            if (query.isBlank()) list else list.filter { it.title.contains(query, true) },
             open,
             "Kuch nahi mila"
         )
@@ -502,388 +364,180 @@ fun SearchTab(
 }
 
 @Composable
-fun MenuRow(
-    icon: ImageVector,
-    text: String,
-    onClick: () -> Unit
-) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable { onClick() }
-            .padding(
-                horizontal = 16.dp,
-                vertical = 16.dp
-            ),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            icon,
-            null,
-            tint = Color.White
-        )
-
-        Spacer(Modifier.width(14.dp))
-
-        Text(
-            text,
-            color = Color.White,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.weight(1f)
-        )
-
-        Icon(
-            Icons.Default.ChevronRight,
-            null,
-            tint = GREY
-        )
+private fun CenterMessage(message: String) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Text(message, color = GREY, textAlign = TextAlign.Center)
     }
 }
 
 @Composable
-fun ProfileTab() {
-    val ctx = LocalContext.current
-
-    fun go(u: String) {
+private fun ProfileScreen() {
+    val context = LocalContext.current
+    fun openUrl(url: String) {
         try {
-            ctx.startActivity(
-                Intent(
-                    Intent.ACTION_VIEW,
-                    Uri.parse(u)
-                )
-            )
-        } catch (e: Exception) {
-        }
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (_: Exception) {}
     }
 
-    Column(
-        Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-    ) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        BrandHeader()
         Column(
-            Modifier
-                .fillMaxWidth()
-                .padding(24.dp),
+            Modifier.fillMaxWidth().padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Box(
-                Modifier
-                    .size(84.dp)
-                    .clip(CircleShape)
-                    .background(RED),
+                Modifier.size(84.dp).clip(CircleShape).background(RED),
                 contentAlignment = Alignment.Center
             ) {
-                Text(
-                    "U",
-                    color = Color.White,
-                    fontSize = 32.sp,
-                    fontWeight = FontWeight.ExtraBold
-                )
+                Text("U", color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold)
             }
-
             Spacer(Modifier.height(8.dp))
-
-            Text(
-                "Username",
-                color = Color.White,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.ExtraBold
-            )
-
-            Text(
-                "Your bio goes here",
-                color = GREY,
-                fontSize = 13.sp
-            )
+            Text("Username", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text("Your bio goes here", color = GREY, fontSize = 13.sp)
         }
-
-        MenuRow(Icons.Default.FormatListBulleted, "My List") {}
-        MenuRow(Icons.Default.Download, "Downloads") {}
-        MenuRow(Icons.Default.Settings, "Settings") {}
-
-        Text(
-            "Support",
-            color = GREY,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(
-                start = 16.dp,
-                top = 20.dp,
-                bottom = 4.dp
-            )
-        )
-
-        MenuRow(Icons.Default.Email, "Gmail") {
-            go("mailto:k99171561@gmail.com")
-        }
-
-        MenuRow(Icons.Default.Send, "Telegram") {
-            go("https://t.me/Anistream_hindi")
-        }
-
-        MenuRow(Icons.Default.Chat, "Message obito on WhatsApp") {
-            go("https://wa.me/918502926105")
-        }
-
-        MenuRow(Icons.Default.PhotoCamera, "Instagram") {
-            go("https://instagram.com/anistream_hindi")
-        }
+        ProfileMenu(Icons.Default.FormatListBulleted, "My List") {}
+        ProfileMenu(Icons.Default.Download, "Downloads") {}
+        ProfileMenu(Icons.Default.Settings, "Settings") {}
+        Text("Support", color = GREY, fontWeight = FontWeight.Bold, modifier = Modifier.padding(16.dp))
+        ProfileMenu(Icons.Default.Email, "Gmail") { openUrl("mailto:k99171561@gmail.com") }
+        ProfileMenu(Icons.Default.Send, "Telegram") { openUrl("https://t.me/Anistream_hindi") }
+        ProfileMenu(Icons.Default.Chat, "WhatsApp Support") { openUrl("https://wa.me/918502926105") }
+        ProfileMenu(Icons.Default.PhotoCamera, "Instagram") { openUrl("https://instagram.com/anistream_hindi") }
     }
 }
 
 @Composable
-fun DetailScreen(
-    a: Anime,
-    onBack: () -> Unit,
-    onPlay: (Episode) -> Unit
-) {
-    var eps by remember {
-        mutableStateOf<List<Episode>>(emptyList())
+private fun ProfileMenu(icon: ImageVector, label: String, action: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable { action() }.padding(horizontal = 16.dp, vertical = 16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, null, tint = Color.White)
+        Spacer(Modifier.width(14.dp))
+        Text(label, color = Color.White, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+        Icon(Icons.Default.ChevronRight, null, tint = GREY)
     }
+}
 
-    var loaded by remember {
-        mutableStateOf(false)
-    }
+@Composable
+private fun AnimeDetailsScreen(anime: Anime, onBack: () -> Unit, playEpisode: (Episode) -> Unit) {
+    var episodes by remember { mutableStateOf<List<Episode>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(a.id) {
+    LaunchedEffect(anime.id) {
         try {
-            eps = Api.episodes(a.id)
+            episodes = Api.episodes(anime.id)
         } catch (e: Exception) {
+            error = e.message
+        } finally {
+            loading = false
         }
-
-        loaded = true
     }
 
     LazyColumn(Modifier.fillMaxSize()) {
         item {
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(260.dp)
-            ) {
+            Box(Modifier.fillMaxWidth().height(250.dp)) {
                 AsyncImage(
-                    model = a.banner.ifBlank { a.poster },
-                    contentDescription = null,
+                    model = anime.banner.ifBlank { anime.poster },
+                    contentDescription = anime.title,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(CARD)
+                    modifier = Modifier.fillMaxSize().background(CARD)
                 )
-
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(
-                                    Color.Transparent,
-                                    Color(0xFF050505)
-                                )
-                            )
-                        )
-                )
-
-                IconButton(
-                    onClick = onBack,
-                    modifier = Modifier.padding(8.dp)
-                ) {
-                    Icon(
-                        Icons.Default.ArrowBack,
-                        "Back",
-                        tint = Color.White
-                    )
+                IconButton(onClick = onBack, modifier = Modifier.padding(8.dp)) {
+                    Icon(Icons.Default.ArrowBack, "Back", tint = Color.White)
                 }
             }
         }
-
         item {
-            Column(
-                Modifier.padding(horizontal = 16.dp)
-            ) {
+            Column(Modifier.padding(16.dp)) {
+                Text(anime.title, color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.ExtraBold)
                 Text(
-                    a.title,
-                    color = Color.White,
-                    fontSize = 28.sp,
-                    fontWeight = FontWeight.ExtraBold
+                    "${anime.status} • ${anime.episodes} Episodes • ${anime.language}",
+                    color = GREY, fontSize = 13.sp, modifier = Modifier.padding(vertical = 6.dp)
                 )
-
-                Text(
-                    "${a.status} • ${a.episodes} Episodes • ${a.language}",
-                    color = GREY,
-                    fontSize = 13.sp,
-                    modifier = Modifier.padding(vertical = 6.dp)
-                )
-
                 Button(
-                    onClick = {
-                        eps.firstOrNull()?.let(onPlay)
-                    },
-                    enabled = eps.isNotEmpty(),
-                    shape = RoundedCornerShape(6.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = RED,
-                        contentColor = Color.White
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(44.dp)
+                    onClick = { episodes.firstOrNull()?.let(playEpisode) },
+                    enabled = episodes.isNotEmpty(),
+                    colors = ButtonDefaults.buttonColors(containerColor = RED),
+                    modifier = Modifier.fillMaxWidth().height(44.dp)
                 ) {
                     Icon(Icons.Default.PlayArrow, null)
                     Spacer(Modifier.width(6.dp))
-                    Text(
-                        "Play Episode 1",
-                        fontWeight = FontWeight.Bold
-                    )
+                    Text("Play Episode 1")
                 }
-
-                Text(
-                    a.genre.split(",")
-                        .map { it.trim() }
-                        .filter { it.isNotBlank() }
-                        .joinToString(" • "),
-                    color = Color(0xFFD4D4D8),
-                    fontSize = 13.sp,
-                    modifier = Modifier.padding(top = 12.dp)
-                )
-
-                Text(
-                    a.description,
-                    color = Color(0xFFD4D4D8),
-                    fontSize = 14.sp,
-                    lineHeight = 21.sp,
-                    modifier = Modifier.padding(vertical = 10.dp)
-                )
-
-                Text(
-                    "Episodes",
-                    color = Color.White,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Bold
-                )
-
-                Spacer(Modifier.height(10.dp))
+                Text(anime.genre, color = GREY, modifier = Modifier.padding(top = 12.dp))
+                Text(anime.description, color = Color(0xFFD4D4D8), fontSize = 14.sp, lineHeight = 21.sp,
+                    modifier = Modifier.padding(vertical = 10.dp))
+                Text("Episodes", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(8.dp))
             }
         }
-
-        items(eps) { e ->
+        items(episodes) { episode ->
             Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clickable { onPlay(e) }
-                    .padding(
-                        horizontal = 16.dp,
-                        vertical = 6.dp
-                    ),
+                Modifier.fillMaxWidth().clickable { playEpisode(episode) }
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 AsyncImage(
-                    model = a.poster,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .size(120.dp, 68.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(CARD)
+                    model = anime.poster, contentDescription = null, contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(120.dp, 68.dp).clip(RoundedCornerShape(6.dp)).background(CARD)
                 )
-
                 Spacer(Modifier.width(12.dp))
-
                 Text(
-                    "${e.number}. ${e.title.ifBlank { "Episode ${e.number}" }}",
-                    color = Color.White,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    "${episode.number}. ${episode.title.ifBlank { "Episode ${episode.number}" }}",
+                    color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f)
                 )
-
-                Icon(
-                    Icons.Default.PlayArrow,
-                    null,
-                    tint = GREY
-                )
+                Icon(Icons.Default.PlayArrow, null, tint = GREY)
             }
         }
-
-        if (loaded && eps.isEmpty()) {
+        if (!loading && episodes.isEmpty()) {
             item {
                 Text(
-                    "Episodes abhi add nahi hue",
-                    color = GREY,
-                    modifier = Modifier.padding(16.dp)
+                    error?.let { "Episode load error: $it" } ?: "Episodes abhi add nahi hue",
+                    color = GREY, modifier = Modifier.padding(16.dp)
                 )
             }
         }
-
-        item {
-            Spacer(Modifier.height(24.dp))
-        }
+        item { Spacer(Modifier.height(24.dp)) }
     }
 }
 
 @Composable
-fun Chip(
-    text: String,
-    on: Boolean,
-    click: () -> Unit
-) {
+private fun QualityChip(label: String, selected: Boolean, onClick: () -> Unit) {
     Box(
-        Modifier
-            .clip(RoundedCornerShape(16.dp))
-            .background(if (on) RED else CARD)
-            .clickable { click() }
-            .padding(
-                horizontal = 14.dp,
-                vertical = 7.dp
-            )
+        Modifier.clip(RoundedCornerShape(18.dp)).background(if (selected) RED else CARD)
+            .clickable { onClick() }.padding(horizontal = 14.dp, vertical = 7.dp)
     ) {
-        Text(
-            text,
-            color = Color.White,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold
-        )
+        Text(label.ifBlank { "Default" }, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
 @Composable
-fun VideoPlayer(url: String) {
-    val ctx = LocalContext.current
-
-    val mod = Modifier
-        .fillMaxWidth()
-        .aspectRatio(16f / 9f)
-        .background(Color.Black)
+private fun VideoPlayer(url: String) {
+    val context = LocalContext.current
+    val modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)
 
     key(url) {
-        if (url.contains(".m3u8") || url.contains(".mp4")) {
-            val exo = remember {
-                ExoPlayer.Builder(ctx).build()
-            }
-
+        if (url.contains(".m3u8", true) || url.contains(".mp4", true)) {
+            val player = remember { ExoPlayer.Builder(context).build() }
             LaunchedEffect(url) {
-                exo.setMediaItem(MediaItem.fromUri(url))
-                exo.prepare()
-                exo.playWhenReady = true
+                player.setMediaItem(MediaItem.fromUri(url))
+                player.prepare()
+                player.playWhenReady = true
             }
-
             DisposableEffect(Unit) {
-                onDispose {
-                    exo.release()
-                }
+                onDispose { player.release() }
             }
-
             AndroidView(
-                factory = { c ->
-                    PlayerView(c).apply {
-                        player = exo
-                    }
-                },
-                modifier = mod
+                factory = { ctx -> PlayerView(ctx).apply { this.player = player } },
+                modifier = modifier
             )
         } else {
             AndroidView(
-                factory = { c ->
-                    WebView(c).apply {
+                factory = { ctx ->
+                    WebView(ctx).apply {
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
                         settings.mediaPlaybackRequiresUserGesture = false
@@ -891,186 +545,98 @@ fun VideoPlayer(url: String) {
                         loadUrl(url)
                     }
                 },
-                modifier = mod
+                modifier = modifier
             )
         }
     }
 }
 
 @Composable
-fun WatchScreen(
-    e: Episode,
-    onBack: () -> Unit
-) {
-    val ctx = LocalContext.current
+private fun WatchScreen(episode: Episode, onBack: () -> Unit) {
+    val context = LocalContext.current
+    var servers by remember { mutableStateOf<List<Server>>(emptyList()) }
+    var state by remember { mutableStateOf("loading") }
 
-    var servers by remember {
-        mutableStateOf<List<Server>>(emptyList())
-    }
-
-    var state by remember {
-        mutableStateOf("loading")
-    }
-
-    LaunchedEffect(e.id) {
+    LaunchedEffect(episode.id) {
         try {
-            servers = Api.servers(e.id)
+            servers = Api.servers(episode.id)
             state = "ok"
-        } catch (x: Exception) {
-            state = "err"
+        } catch (e: Exception) {
+            state = e.message ?: "error"
         }
     }
 
-    val langs = servers.map { it.language }.distinct()
-
-    var lang by remember(servers) {
-        mutableStateOf(langs.firstOrNull() ?: "")
+    val languages = servers.map { it.language }.distinct()
+    var language by remember(servers) { mutableStateOf(languages.firstOrNull() ?: "") }
+    val matchingServers = servers.filter { it.language == language }
+    var quality by remember(servers, language) {
+        mutableStateOf((matchingServers.firstOrNull { it.quality == "720p" }
+            ?: matchingServers.firstOrNull())?.quality ?: "")
     }
-
-    val qs = servers.filter {
-        it.language == lang
-    }
-
-    var quality by remember(servers, lang) {
-        mutableStateOf(
-            (
-                qs.firstOrNull { it.quality == "720p" }
-                    ?: qs.firstOrNull()
-                )?.quality ?: ""
-        )
-    }
-
-    val cur = qs.firstOrNull {
-        it.quality == quality
-    }
+    val current = matchingServers.firstOrNull { it.quality == quality }
 
     Column(Modifier.fillMaxSize()) {
-        IconButton(onClick = onBack) {
-            Icon(
-                Icons.Default.ArrowBack,
-                "Back",
-                tint = Color.White
-            )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.Default.ArrowBack, "Back", tint = Color.White)
+            }
+            Text("AniStream Hindi", color = Color.White, fontWeight = FontWeight.Bold)
         }
 
-        if (cur != null) {
-            VideoPlayer(cur.url)
+        if (current != null && current.url.isNotBlank()) {
+            VideoPlayer(current.url)
         } else {
             Box(
-                Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(16f / 9f)
-                    .background(Color.Black),
-                Alignment.Center
+                Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black),
+                contentAlignment = Alignment.Center
             ) {
-                when (state) {
-                    "loading" ->
-                        CircularProgressIndicator(color = RED)
-
-                    "err" ->
-                        Text("Video load nahi hua", color = GREY)
-
-                    else ->
-                        Text(
-                            "Is episode ka video abhi nahi hai",
-                            color = GREY
-                        )
-                }
+                Text(
+                    if (state == "loading") "Video load ho raha hai..." else "Video load nahi hua\n$state",
+                    color = GREY, textAlign = TextAlign.Center
+                )
             }
         }
 
         Column(
-            Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Text(
-                e.title.ifBlank { "Episode ${e.number}" },
-                color = Color.White,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.ExtraBold
-            )
+            Text(episode.title.ifBlank { "Episode ${episode.number}" }, color = Color.White,
+                fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+            Text("Episode ${episode.number}", color = GREY, fontSize = 13.sp)
 
-            Text(
-                "Episode ${e.number}",
-                color = GREY,
-                fontSize = 13.sp
-            )
+            if (languages.isNotEmpty()) {
+                Text("Language", color = GREY, fontSize = 12.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    languages.forEach { item ->
+                        QualityChip(item, item == language) { language = item }
+                    }
+                })
+            }
 
-            if (langs.isNotEmpty()) {
-                Text(
-                    "Language",
-                    color = GREY,
-                    fontSize = 12.sp
-                )
-
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    langs.forEach { l ->
-                        Chip(
-                            l.ifBlank { "Default" },
-                            l == lang
-                        ) {
-                            lang = l
-                        }
+            if (matchingServers.isNotEmpty()) {
+                Text("Quality", color = GREY, fontSize = 12.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    matchingServers.forEach { server ->
+                        QualityChip(server.quality, server.quality == quality) { quality = server.quality }
                     }
                 }
             }
 
-            if (qs.isNotEmpty()) {
-                Text(
-                    "Quality",
-                    color = GREY,
-                    fontSize = 12.sp
-                )
-
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    qs.forEach { s ->
-                        Chip(
-                            s.quality.ifBlank { "Auto" },
-                            s.quality == quality
-                        ) {
-                            quality = s.quality
-                        }
-                    }
-                }
-            }
-
-            val dl = cur?.download ?: ""
-
-            if (dl.isNotBlank()) {
+            val downloadUrl = current?.download ?: ""
+            if (downloadUrl.isNotBlank()) {
                 Button(
                     onClick = {
                         try {
-                            ctx.startActivity(
-                                Intent(
-                                    Intent.ACTION_VIEW,
-                                    Uri.parse(dl)
-                                )
-                            )
-                        } catch (x: Exception) {
-                        }
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(downloadUrl)))
+                        } catch (_: Exception) {}
                     },
-                    shape = RoundedCornerShape(6.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = CARD,
-                        contentColor = Color.White
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(44.dp)
+                    colors = ButtonDefaults.buttonColors(containerColor = CARD),
+                    modifier = Modifier.fillMaxWidth().height(44.dp)
                 ) {
                     Icon(Icons.Default.Download, null)
                     Spacer(Modifier.width(8.dp))
-                    Text(
-                        "Download Episode",
-                        fontWeight = FontWeight.Bold
-                    )
+                    Text("Download Episode")
                 }
             }
         }
