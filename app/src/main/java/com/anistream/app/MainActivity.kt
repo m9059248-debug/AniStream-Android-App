@@ -59,11 +59,13 @@ private fun AniStreamApp() {
     var animeList by remember { mutableStateOf<List<Anime>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
+    var reloadKey by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(reloadKey) {
+        loading = true
+        error = null
         try {
             animeList = Api.anime()
-            error = null
         } catch (e: Exception) {
             error = e.message ?: "Unknown error"
         } finally {
@@ -91,9 +93,7 @@ private fun AniStreamApp() {
                     loading = loading,
                     error = error,
                     onRetry = {
-                        loading = true
-                        error = null
-                        // Retry is launched by the retry composable below.
+                        reloadKey++
                     },
                     openAnime = { screen = AppScreen.Details(it) }
                 )
