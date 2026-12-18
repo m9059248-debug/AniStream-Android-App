@@ -206,20 +206,36 @@ object Api {
     // anime_name, episode_number, quality, stream_url, download_url
     // ==============================
 
-    suspend fun servers(animeName: String, episodeNumber: Int): List<Server> =
-        withContext(Dispatchers.IO) {
-            val arr = get(
-                "episode_links?anime_name=eq.${enc(animeName)}" +
-                "&episode_number=eq.$episodeNumber&select=*"
+    private fun parseServers(arr: JSONArray): List<Server> =
+        (0 until arr.length()).map { index ->
+            val obj = arr.getJSONObject(index)
+            Server(
+                url = obj.str("video_url").ifBlank { obj.str("stream_url") },
+                download = obj.str("download_url"),
+                quality = obj.str("quality").ifBlank { "Default" },
+                language = obj.str("language").ifBlank { "Hindi" }
             )
-            (0 until arr.length()).map { index ->
-                val obj = arr.getJSONObject(index)
-                Server(
-                    url = obj.str("stream_url").ifBlank { obj.str("video_url") },
-                    download = obj.str("download_url"),
-                    quality = obj.str("quality").ifBlank { "Default" },
-                    language = obj.str("language").ifBlank { "Hindi" }
+        }.filter { it.url.isNotBlank() }
+
+    // Website wala table: video_servers (episode_id se). Na mile to episode_links try karo.
+    suspend fun servers(episodeId: String, animeName: String, episodeNumber: Int): List<Server> =
+        withContext(Dispatchers.IO) {
+            var result: List<Server> = emptyList()
+            try {
+                if (episodeId.isNotBlank()) {
+                    result = parseServers(
+                        get("video_servers?episode_id=eq.${enc(episodeId)}&select=*")
+                    )
+                }
+            } catch (_: Exception) { }
+            if (result.isEmpty()) {
+                result = parseServers(
+                    get(
+                        "episode_links?anime_name=eq.${enc(animeName)}" +
+                        "&episode_number=eq.$episodeNumber&select=*"
+                    )
                 )
-            }.filter { it.url.isNotBlank() }
+            }
+            result
         }
 }
