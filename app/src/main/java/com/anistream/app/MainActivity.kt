@@ -35,9 +35,9 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 
-private val BG = Color(0xFF050505)
+private val BG = Color(0xFF08090D)
 private val RED = Color(0xFFE50914)
-private val CARD = Color(0xFF181818)
+private val CARD = Color(0xFF171920)
 private val GREY = Color(0xFFB3B3B3)
 
 class MainActivity : ComponentActivity() {
@@ -154,7 +154,7 @@ private fun MainTabs(
         "Anime" to Icons.Default.PlayCircle,
         "Movie" to Icons.Default.Movie,
         "Search" to Icons.Default.Search,
-        "Download" to Icons.Default.Download,
+        "Downloads" to Icons.Default.Download,
         "Profile" to Icons.Default.Person
     )
 
@@ -167,13 +167,9 @@ private fun MainTabs(
         Box(Modifier.padding(padding).fillMaxSize()) {
             when (tab) {
                 0 -> HomeScreen(animeList, loading, error, openAnime)
-                1 -> AnimeGrid(
-                    animeList.filter { it.genre.contains("movie", true) },
-                    openAnime,
-                    "Abhi koi movie nahi hai"
-                )
+                1 -> MovieCatalogScreen(animeList.filter { it.genre.contains("movie", true) }, openAnime)
                 2 -> SearchScreen(animeList, openAnime)
-                3 -> CenterMessage("Downloads yahan dikhenge")
+                3 -> DownloadsScreen()
                 else -> ProfileScreen()
             }
         }
@@ -217,12 +213,14 @@ private fun FloatingNavBar(
                         ) { onTab(index) },
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        item.second,
-                        contentDescription = item.first,
-                        tint = if (isSelected) Color.White else Color(0xFFE0E0E0),
-                        modifier = Modifier.size(if (isSelected) 28.dp else 26.dp)
-                    )
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                        Icon(item.second, contentDescription = item.first,
+                            tint = if (isSelected) Color.White else Color(0xFFB7B8C0),
+                            modifier = Modifier.size(21.dp))
+                        Text(item.first, color = if (isSelected) Color.White else Color(0xFFB7B8C0),
+                            fontSize = 10.sp,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium)
+                    }
                 }
             }
         }
@@ -290,7 +288,7 @@ private fun Poster(anime: Anime, modifier: Modifier = Modifier, open: () -> Unit
             contentDescription = anime.title,
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxWidth().aspectRatio(0.68f)
-                .clip(RoundedCornerShape(5.dp)).background(CARD)
+                .clip(RoundedCornerShape(12.dp)).background(CARD)
         )
         Text(
             anime.title,
@@ -323,7 +321,7 @@ private fun PosterRow(title: String, items: List<Anime>, open: (Anime) -> Unit) 
 
 @Composable
 private fun HeroBanner(anime: Anime, open: (Anime) -> Unit) {
-    Box(Modifier.fillMaxWidth().height(390.dp)) {
+    Box(Modifier.fillMaxWidth().height(420.dp)) {
         AsyncImage(
             model = anime.banner.ifBlank { anime.poster },
             contentDescription = anime.title,
@@ -362,12 +360,20 @@ private fun HeroBanner(anime: Anime, open: (Anime) -> Unit) {
 }
 
 @Composable
-private fun AnimeGrid(items: List<Anime>, open: (Anime) -> Unit, emptyText: String) {
+private fun AnimeGrid(
+    items: List<Anime>,
+    open: (Anime) -> Unit,
+    emptyText: String,
+    modifier: Modifier = Modifier
+) {
     if (items.isEmpty()) {
-        CenterMessage(emptyText)
+        Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text(emptyText, color = GREY, textAlign = TextAlign.Center)
+        }
         return
     }
     LazyVerticalGrid(
+        modifier = modifier,
         columns = GridCells.Fixed(3),
         contentPadding = PaddingValues(16.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -378,23 +384,139 @@ private fun AnimeGrid(items: List<Anime>, open: (Anime) -> Unit, emptyText: Stri
 }
 
 @Composable
+private fun MovieCatalogScreen(items: List<Anime>, open: (Anime) -> Unit) {
+    if (items.isEmpty()) {
+        Column(Modifier.fillMaxSize()) {
+            BrandHeader()
+            CenterMessage("Movies will appear here when available.")
+        }
+        return
+    }
+    Column(Modifier.fillMaxSize()) {
+        BrandHeader()
+        items.firstOrNull()?.let { featured ->
+            Box(Modifier.fillMaxWidth().height(235.dp)) {
+                AsyncImage(
+                    model = featured.banner.ifBlank { featured.poster },
+                    contentDescription = featured.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
+                    listOf(Color.Transparent, BG)
+                )))
+                Column(Modifier.align(Alignment.BottomStart).padding(16.dp)) {
+                    Text("MOVIE SPOTLIGHT", color = RED, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
+                    Text(featured.title, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+                    Button(
+                        onClick = { open(featured) },
+                        colors = ButtonDefaults.buttonColors(containerColor = RED),
+                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)
+                    ) {
+                        Icon(Icons.Default.PlayArrow, null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Explore Movie")
+                    }
+                }
+            }
+        }
+        Text("All Movies", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(start = 16.dp, top = 14.dp))
+        AnimeGrid(items, open, "No movies found", Modifier.weight(1f))
+    }
+}
+
+@Composable
 private fun SearchScreen(list: List<Anime>, open: (Anime) -> Unit) {
     var query by remember { mutableStateOf("") }
+    var genre by remember { mutableStateOf("All genres") }
+    var language by remember { mutableStateOf("All languages") }
+    var genreMenu by remember { mutableStateOf(false) }
+    var languageMenu by remember { mutableStateOf(false) }
+
+    val genres = remember(list) {
+        list.flatMap { it.genre.split(",", "/", "|").map(String::trim) }
+            .filter { it.isNotBlank() }.distinct().sorted()
+    }
+    val languages = remember(list) {
+        list.map { it.language.trim() }.filter { it.isNotBlank() }.distinct().sorted()
+    }
+    val filtered = list.filter { anime ->
+        (query.isBlank() || anime.title.contains(query, true)) &&
+            (genre == "All genres" || anime.genre.contains(genre, true)) &&
+            (language == "All languages" || anime.language.equals(language, true))
+    }
+
     Column(Modifier.fillMaxSize()) {
         BrandHeader()
         OutlinedTextField(
             value = query,
             onValueChange = { query = it },
             singleLine = true,
-            placeholder = { Text("Anime search karo") },
+            placeholder = { Text("Search anime title") },
             leadingIcon = { Icon(Icons.Default.Search, null) },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+            trailingIcon = {
+                if (query.isNotEmpty()) {
+                    IconButton(onClick = { query = "" }) {
+                        Icon(Icons.Default.Close, contentDescription = "Clear search")
+                    }
+                }
+            },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+            shape = RoundedCornerShape(14.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = RED,
+                unfocusedBorderColor = Color(0xFF30333B),
+                focusedTextColor = Color.White,
+                unfocusedTextColor = Color.White
+            )
         )
-        AnimeGrid(
-            if (query.isBlank()) list else list.filter { it.title.contains(query, true) },
-            open,
-            "Kuch nahi mila"
-        )
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box {
+                OutlinedButton(onClick = { genreMenu = true }, modifier = Modifier.height(40.dp)) {
+                    Icon(Icons.Default.FilterList, null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text(genre, maxLines = 1, fontSize = 11.sp)
+                }
+                DropdownMenu(expanded = genreMenu, onDismissRequest = { genreMenu = false }) {
+                    DropdownMenuItem(text = { Text("All genres") }, onClick = {
+                        genre = "All genres"; genreMenu = false
+                    })
+                    genres.forEach { value ->
+                        DropdownMenuItem(text = { Text(value) }, onClick = {
+                            genre = value; genreMenu = false
+                        })
+                    }
+                }
+            }
+            Box {
+                OutlinedButton(onClick = { languageMenu = true }, modifier = Modifier.height(40.dp)) {
+                    Icon(Icons.Default.Language, null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text(language, maxLines = 1, fontSize = 11.sp)
+                }
+                DropdownMenu(expanded = languageMenu, onDismissRequest = { languageMenu = false }) {
+                    DropdownMenuItem(text = { Text("All languages") }, onClick = {
+                        language = "All languages"; languageMenu = false
+                    })
+                    languages.forEach { value ->
+                        DropdownMenuItem(text = { Text(value) }, onClick = {
+                            language = value; languageMenu = false
+                        })
+                    }
+                }
+            }
+        }
+        if (filtered.isEmpty()) {
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Text("No anime matches your search.", color = GREY, textAlign = TextAlign.Center)
+            }
+        } else {
+            AnimeGrid(filtered, open, "No anime found", Modifier.weight(1f))
+        }
     }
 }
 
@@ -402,6 +524,41 @@ private fun SearchScreen(list: List<Anime>, open: (Anime) -> Unit) {
 private fun CenterMessage(message: String) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Text(message, color = GREY, textAlign = TextAlign.Center)
+    }
+}
+
+@Composable
+private fun DownloadsScreen() {
+    val context = LocalContext.current
+    Column(
+        Modifier.fillMaxSize().padding(22.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Box(Modifier.size(92.dp).clip(CircleShape).background(Color(0xFF21151A)),
+            contentAlignment = Alignment.Center) {
+            Icon(Icons.Default.Download, contentDescription = null, tint = RED, modifier = Modifier.size(42.dp))
+        }
+        Spacer(Modifier.height(18.dp))
+        Text("Your Downloads", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+        Spacer(Modifier.height(8.dp))
+        Text("Episodes downloaded from AniStream are saved in your device Downloads folder.",
+            color = GREY, textAlign = TextAlign.Center, fontSize = 13.sp)
+        Spacer(Modifier.height(18.dp))
+        Button(
+            onClick = {
+                try {
+                    context.startActivity(Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS))
+                } catch (_: Exception) {
+                    android.widget.Toast.makeText(context, "Downloads app is not available", android.widget.Toast.LENGTH_SHORT).show()
+                }
+            },
+            colors = ButtonDefaults.buttonColors(containerColor = RED)
+        ) {
+            Icon(Icons.Default.FolderOpen, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text("Open Device Downloads")
+        }
     }
 }
 
@@ -550,76 +707,138 @@ private fun QualityChip(label: String, selected: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun VideoPlayer(url: String, altMode: Boolean = false) {
+private fun VideoPlayer(url: String, altMode: Boolean = false, retryKey: Int = 0) {
     val context = LocalContext.current
     val modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)
 
-    key(url, altMode) {
-        val iframeUrl = remember(url) {
-            val srcMatch = Regex("""src\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
-                .find(url)
-            srcMatch?.groupValues?.get(1) ?: url.trim()
-        }
-        var exoFailed by remember { mutableStateOf(false) }
-        val isWebVideo = exoFailed || altMode || iframeUrl.contains("abyssplayer.com", true) ||
-            url.trimStart().startsWith("<iframe", true) ||
-            (!iframeUrl.contains(".m3u8", true) && !iframeUrl.contains(".mp4", true))
+    // Database may contain a direct URL or a complete iframe snippet.
+    val embedUrl = remember(url) {
+        val src = Regex("""src\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+            .find(url)?.groupValues?.get(1)
+        (src ?: url.trim()).trim()
+    }
+    val isDirectMedia = remember(embedUrl) {
+        val clean = embedUrl.substringBefore('?').lowercase()
+        clean.endsWith(".mp4") || clean.endsWith(".m3u8") || clean.endsWith(".webm")
+    }
 
-        if (!isWebVideo) {
+    key(embedUrl, altMode, retryKey) {
+        var exoFailed by remember { mutableStateOf(false) }
+        val useWebView = !isDirectMedia || altMode || exoFailed
+
+        if (!useWebView) {
             val player = remember {
-                ExoPlayer.Builder(context).build().also {
-                    it.addListener(object : androidx.media3.common.Player.Listener {
+                ExoPlayer.Builder(context).build().also { exo ->
+                    exo.addListener(object : androidx.media3.common.Player.Listener {
                         override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                             exoFailed = true
                         }
                     })
                 }
             }
-            LaunchedEffect(iframeUrl) {
-                player.setMediaItem(MediaItem.fromUri(iframeUrl))
+            LaunchedEffect(embedUrl) {
+                player.setMediaItem(MediaItem.fromUri(embedUrl))
                 player.prepare()
                 player.playWhenReady = true
             }
-            DisposableEffect(Unit) {
+            DisposableEffect(player) {
                 onDispose { player.release() }
             }
             AndroidView(
-                factory = { ctx -> PlayerView(ctx).apply { this.player = player } },
+                factory = { ctx -> PlayerView(ctx).apply { this.player = player; useController = true } },
                 modifier = modifier
             )
         } else {
+            val activity = context as? android.app.Activity
             AndroidView(
+                modifier = modifier,
                 factory = { ctx ->
                     WebView(ctx).apply {
+                        setBackgroundColor(android.graphics.Color.BLACK)
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
                         settings.mediaPlaybackRequiresUserGesture = false
                         settings.loadsImagesAutomatically = true
-                        settings.userAgentString = "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
-                        settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-                        settings.allowContentAccess = true
                         settings.javaScriptCanOpenWindowsAutomatically = true
-                        webViewClient = WebViewClient()
-                        webChromeClient = android.webkit.WebChromeClient()
-                        val safeUrl = iframeUrl.replace("&", "&amp;").replace("\"", "&quot;")
-                        val html = """
-                            <!doctype html><html><head>
-                            <meta name="viewport" content="width=device-width, initial-scale=1.0">
-                            <style>html,body{margin:0;padding:0;width:100%;height:100%;background:#000;overflow:hidden}
-                            iframe{width:100%;height:100%;border:0}</style>
-                            </head><body>
-                            <iframe src="$safeUrl" allow="autoplay; fullscreen; picture-in-picture; encrypted-media"
-                            allowfullscreen scrolling="no"></iframe>
-                            </body></html>
-                        """.trimIndent()
+                        settings.allowContentAccess = true
+                        settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                        settings.userAgentString =
+                            "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
+                        android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+
+                        webViewClient = object : WebViewClient() {
+                            override fun shouldOverrideUrlLoading(
+                                view: WebView,
+                                request: android.webkit.WebResourceRequest
+                            ): Boolean = false
+                        }
+                        webChromeClient = object : android.webkit.WebChromeClient() {
+                            private var customView: android.view.View? = null
+                            private var customCallback: WebChromeClient.CustomViewCallback? = null
+                            private var previousOrientation: Int? = null
+                            private var previousUiFlags: Int? = null
+
+                            override fun onShowCustomView(view: android.view.View, callback: WebChromeClient.CustomViewCallback) {
+                                val host = activity ?: return
+                                val decor = host.window.decorView as? android.widget.FrameLayout ?: return
+                                if (customView != null) {
+                                    onHideCustomView()
+                                    return
+                                }
+                                customView = view
+                                customCallback = callback
+                                previousOrientation = host.requestedOrientation
+                                previousUiFlags = decor.systemUiVisibility
+                                host.requestedOrientation =
+                                    android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                                decor.addView(view, android.widget.FrameLayout.LayoutParams(
+                                    android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                                    android.widget.FrameLayout.LayoutParams.MATCH_PARENT
+                                ))
+                                decor.systemUiVisibility =
+                                    android.view.View.SYSTEM_UI_FLAG_FULLSCREEN or
+                                    android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                                    android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+                                    android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                            }
+
+                            override fun onHideCustomView() {
+                                val host = activity
+                                val decor = host?.window?.decorView as? android.widget.FrameLayout
+                                customView?.let { decor?.removeView(it) }
+                                customView = null
+                                customCallback?.onCustomViewHidden()
+                                customCallback = null
+                                if (host != null) {
+                                    previousOrientation?.let { host.requestedOrientation = it }
+                                    if (decor != null) decor.systemUiVisibility = previousUiFlags ?: 0
+                                }
+                            }
+                        }
+
+                        val safeUrl = embedUrl.replace("&", "&amp;").replace("\"", "&quot;")
+                        val playerTemplate = assets.open("abyss_player.html")
+                            .bufferedReader().use { it.readText() }
+                        val html = playerTemplate.replace("{{ABYSS_EMBED_URL}}", safeUrl)
+
                         if (altMode) {
-                            loadUrl(iframeUrl, mapOf("Referer" to "https://anistreamhindi.in/"))
+                            loadUrl(embedUrl, mapOf("Referer" to "https://anistreamhindi.in/"))
                         } else {
-                            loadDataWithBaseURL("https://anistreamhindi.in/", html, "text/html", "UTF-8", null)
+                            loadDataWithBaseURL("https://player.abyssplayer.com/", html, "text/html", "UTF-8", null)
                         }
                     }
                 },
-                modifier = modifier
+                update = { webView ->
+                    if (webView.url == null) webView.reload()
+                },
+                onRelease = { webView ->
+                    webView.stopLoading()
+                    webView.webChromeClient?.onHideCustomView()
+                    webView.loadUrl("about:blank")
+                    webView.webChromeClient = null
+                    webView.webViewClient = WebViewClient()
+                    webView.destroy()
+                }
             )
         }
     }
@@ -699,6 +918,7 @@ private fun WatchScreen(anime: Anime, startEpisode: Episode, onBack: () -> Unit)
     var servers by remember { mutableStateOf<List<Server>>(emptyList()) }
     var state by remember { mutableStateOf("loading") }
     var altPlayer by remember { mutableStateOf(false) }
+    var playerRetry by remember { mutableIntStateOf(0) }
     var downloadPage by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(anime.id) {
@@ -739,7 +959,7 @@ private fun WatchScreen(anime: Anime, startEpisode: Episode, onBack: () -> Unit)
         }
 
         if (current != null && current.url.isNotBlank()) {
-            VideoPlayer(current.url, altPlayer)
+            VideoPlayer(current.url, altPlayer, playerRetry)
         } else {
             Box(
                 Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black),
@@ -797,6 +1017,18 @@ private fun WatchScreen(anime: Anime, startEpisode: Episode, onBack: () -> Unit)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     QualityChip("Player 1", !altPlayer) { altPlayer = false }
                     QualityChip("Player 2", altPlayer) { altPlayer = true }
+                }
+            }
+
+            if (current != null) {
+                OutlinedButton(
+                    onClick = { playerRetry++ },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
+                ) {
+                    Icon(Icons.Default.Refresh, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Retry Player")
                 }
             }
 
