@@ -525,12 +525,21 @@ private fun VideoPlayer(url: String) {
                 .find(url)
             srcMatch?.groupValues?.get(1) ?: url.trim()
         }
-        val isWebVideo = iframeUrl.contains("abyssplayer.com", true) ||
+        var exoFailed by remember { mutableStateOf(false) }
+        val isWebVideo = exoFailed || iframeUrl.contains("abyssplayer.com", true) ||
             url.trimStart().startsWith("<iframe", true) ||
             (!iframeUrl.contains(".m3u8", true) && !iframeUrl.contains(".mp4", true))
 
         if (!isWebVideo) {
-            val player = remember { ExoPlayer.Builder(context).build() }
+            val player = remember {
+                ExoPlayer.Builder(context).build().also {
+                    it.addListener(object : androidx.media3.common.Player.Listener {
+                        override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                            exoFailed = true
+                        }
+                    })
+                }
+            }
             LaunchedEffect(iframeUrl) {
                 player.setMediaItem(MediaItem.fromUri(iframeUrl))
                 player.prepare()
@@ -551,6 +560,7 @@ private fun VideoPlayer(url: String) {
                         settings.domStorageEnabled = true
                         settings.mediaPlaybackRequiresUserGesture = false
                         settings.loadsImagesAutomatically = true
+                        settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
                         settings.allowContentAccess = true
                         settings.javaScriptCanOpenWindowsAutomatically = true
                         webViewClient = WebViewClient()
@@ -566,7 +576,7 @@ private fun VideoPlayer(url: String) {
                             allowfullscreen scrolling="no"></iframe>
                             </body></html>
                         """.trimIndent()
-                        loadDataWithBaseURL("https://player.abyssplayer.com/", html, "text/html", "UTF-8", null)
+                        loadDataWithBaseURL("https://anistreamhindi.in/", html, "text/html", "UTF-8", null)
                     }
                 },
                 modifier = modifier
@@ -583,7 +593,7 @@ private fun WatchScreen(episode: Episode, onBack: () -> Unit) {
 
     LaunchedEffect(episode.id) {
         try {
-            servers = Api.servers(episode.animeName, episode.number)
+            servers = Api.servers(episode.id, episode.animeName, episode.number)
             state = "ok"
         } catch (e: Exception) {
             state = e.message ?: "error"
