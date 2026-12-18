@@ -10,8 +10,13 @@ import java.net.URLEncoder
 
 // ====== YAHAN APNI SUPABASE DETAILS DAALO ======
 object Config {
-    const val SUPABASE_URL = "PASTE_YOUR_SUPABASE_URL"      // jaise https://abcd.supabase.co
-    const val SUPABASE_KEY = "PASTE_YOUR_ANON_KEY"          // anon public key
+    const val SUPABASE_URL = "https://cyftkgouolxcverswvpv.supabase.co"
+    const val SUPABASE_KEY = "sb_publishable_Li6BRvLN87cvF8zghHQCxw_STmBDeGF"
+
+    const val COL_ID = "id"
+    const val COL_TITLE = "title"
+    const val COL_POSTER = "poster_url"
+}
 
     // anime table ke column ke naam (agar alag hain to yahan badlo)
     const val COL_ID = "id"
